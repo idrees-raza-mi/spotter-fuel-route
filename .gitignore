@@ -1,0 +1,24 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# Django
+db.sqlite3
+.cache/
+*.log
+
+# Secrets / local settings
+.env
+.env.*
+
+# Big raw downloads (re-created by the build_* commands)
+data/raw/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

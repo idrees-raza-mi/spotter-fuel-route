@@ -1,0 +1,43 @@
+{% extends "fuel/base.html" %}
+{% block head %}
+<style>
+  main { max-width: 640px; margin: 48px auto; padding: 0 20px; }
+  h1 { font-size: 24px; margin: 6px 0 6px; }
+  form { padding: 20px; display: grid; gap: 14px; margin-top: 20px; }
+  label { display: grid; gap: 5px; font-weight: 600; font-size: 13px; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .check { display: flex; gap: 8px; align-items: center; font-weight: 500; }
+  .actions { display: flex; gap: 10px; }
+  ul { padding-left: 18px; }
+  code { background: #eef2f7; padding: 1px 5px; border-radius: 4px; font-size: 12.5px; }
+</style>
+{% endblock %}
+{% block body %}
+<main>
+  <div class="eyebrow">Fuel route planner · API demo</div>
+  <h1>Cheapest fuel stops for a US truck trip</h1>
+  <p class="muted">500-mile range, 10 mpg, prices from the provided file. One routing call per new route; repeats come from the cache.</p>
+
+  <form class="card" method="get" action="{% url 'fuel:map' %}" id="trip">
+    <div class="row">
+      <label>Start <input type="text" name="start" value="New York, NY" required></label>
+      <label>Finish <input type="text" name="finish" value="Los Angeles, CA" required></label>
+    </div>
+    <div class="row">
+      <label>Corridor (miles from route) <input type="number" name="corridor_miles" value="10" min="0.5" max="50" step="0.5"></label>
+      <label class="check"><input type="checkbox" name="start_full" value="true"> Start with a full tank (already paid)</label>
+    </div>
+    <div class="actions">
+      <button type="submit">Show map</button>
+      <button type="submit" class="secondary" formaction="{% url 'fuel:route' %}">Get JSON</button>
+    </div>
+  </form>
+
+  <p class="muted">Inputs: <code>City, ST</code> (offline, US Census list), <code>lat,lon</code>, or free text (one cached Nominatim call).</p>
+  <ul class="muted">
+    <li><a href="{% url 'fuel:map' %}?start=New+York%2C+NY&amp;finish=Los+Angeles%2C+CA">New York, NY → Los Angeles, CA</a></li>
+    <li><a href="{% url 'fuel:map' %}?start=Chicago%2C+IL&amp;finish=Denver%2C+CO">Chicago, IL → Denver, CO</a></li>
+    <li><a href="{% url 'fuel:map' %}?start=Dallas%2C+TX&amp;finish=Houston%2C+TX">Dallas, TX → Houston, TX</a> (short trip)</li>
+  </ul>
+</main>
+{% endblock %}

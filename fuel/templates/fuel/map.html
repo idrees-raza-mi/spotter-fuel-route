@@ -1,0 +1,162 @@
+{% extends "fuel/base.html" %}
+{% block title %}Fuel plan · {{ plan.start.label }} → {{ plan.finish.label }}{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<style>
+  .layout { display: grid; grid-template-columns: 390px 1fr; height: 100vh; }
+  aside { overflow-y: auto; border-right: 1px solid var(--line); background: var(--card); padding: 20px 20px 28px; }
+  #map { height: 100%; }
+  h1 { font-size: 19px; line-height: 1.3; margin: 6px 0 14px; }
+  h1 .arrow { color: var(--muted); font-weight: 400; }
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .stat { padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; }
+  .stat .value { font-size: 18px; font-weight: 650; margin-top: 2px; }
+  .stat.total { background: var(--accent-soft); border-color: #bfdbfe; }
+  .stat.total .value { color: var(--accent); }
+  .sub { margin: 10px 2px 16px; font-size: 12.5px; }
+  .section-title { margin: 18px 0 8px; }
+  .start-fuel { font-size: 12.5px; padding: 9px 11px; border-radius: 8px; background: var(--bg); border: 1px dashed #cbd5e1; margin-bottom: 8px; }
+  ol.stops { list-style: none; margin: 0; padding: 0; }
+  ol.stops li { display: grid; grid-template-columns: 30px 1fr auto; gap: 10px; padding: 10px 6px; border-bottom: 1px solid var(--line); cursor: pointer; border-radius: 8px; }
+  ol.stops li:hover { background: var(--bg); }
+  .badge { width: 26px; height: 26px; border-radius: 50%; background: var(--ink); color: #fff; font-weight: 700; font-size: 12px; display: grid; place-items: center; }
+  .stop-name { font-weight: 600; }
+  .stop-meta { font-size: 12px; }
+  .stop-cost { text-align: right; font-size: 12.5px; }
+  .stop-cost strong { font-size: 14px; }
+  details { margin-top: 18px; font-size: 12.5px; }
+  details summary { cursor: pointer; font-weight: 600; }
+  details li { margin: 4px 0; }
+  .foot { margin-top: 18px; font-size: 12px; }
+  .leaflet-tile-pane { filter: grayscale(.75) contrast(.92) brightness(1.04); } /* calm map, route stands out */
+  .stop-icon { background: transparent; border: 0; }
+  .stop-icon span { width: 26px; height: 26px; border-radius: 50%; background: #0f172a; color: #fff; border: 2px solid #fff;
+                    box-shadow: 0 1px 4px rgba(15, 23, 42, .45); display: grid; place-items: center; font: 700 12px system-ui, sans-serif; }
+  .leaflet-popup-content { font: 13px/1.4 system-ui, sans-serif; margin: 12px 14px; }
+  .popup-title { font-weight: 700; margin-bottom: 2px; }
+  .popup-table { border-collapse: collapse; margin-top: 6px; }
+  .popup-table td { padding: 1px 10px 1px 0; }
+  .popup-table td:last-child { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+  @media (max-width: 800px) {
+    .layout { grid-template-columns: 1fr; grid-template-rows: 55vh 1fr; height: auto; }
+    #map { height: 55vh; order: -1; }
+    aside { border-right: 0; }
+  }
+</style>
+{% endblock %}
+{% block body %}
+<div class="layout">
+  <aside>
+    <div class="eyebrow">Fuel plan</div>
+    <h1>{{ plan.start.label }} <span class="arrow">→</span> {{ plan.finish.label }}</h1>
+
+    <div class="stats">
+      <div class="stat"><div class="eyebrow">Distance</div><div class="value num" id="s-distance"></div></div>
+      <div class="stat"><div class="eyebrow">Drive time</div><div class="value num">{{ plan.duration.text }}</div></div>
+      <div class="stat"><div class="eyebrow">Fuel stops</div><div class="value num">{{ plan.number_of_stops }}</div></div>
+      <div class="stat total"><div class="eyebrow">Fuel cost</div><div class="value num" id="s-total"></div></div>
+    </div>
+    <div class="sub muted num" id="s-sub"></div>
+
+    <div class="start-fuel muted" id="s-start-fuel"></div>
+    <div class="start-fuel muted" id="s-cheapest" hidden></div>
+
+    <div class="eyebrow section-title">Where to fuel up</div>
+    <ol class="stops" id="stops"></ol>
+    <p class="muted" id="no-stops" hidden>No fuel stop needed: the starting tank covers the whole trip.</p>
+
+    <details>
+      <summary>Assumptions</summary>
+      <ul>{% for line in plan.assumptions %}<li>{{ line }}</li>{% endfor %}</ul>
+    </details>
+
+    <div class="foot muted">
+      Routing calls for this page: <strong class="num">{{ plan.external_api_calls.osrm_route }}</strong>
+      (route cache: {{ plan.route_cache }}) ·
+      <a href="{{ api_url }}">View JSON</a> · <a href="/">New trip</a>
+    </div>
+  </aside>
+  <div id="map" role="region" aria-label="Route map"></div>
+</div>
+
+{{ plan|json_script:"plan-data" }}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script>
+(function () {
+  const plan = JSON.parse(document.getElementById("plan-data").textContent);
+  const money = (v) => "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const num = (v, d = 1) => v.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  document.getElementById("s-distance").textContent = num(plan.distance_miles, 0) + " mi";
+  document.getElementById("s-total").textContent = money(plan.total_fuel_cost);
+  const p = plan.parameters;
+  document.getElementById("s-sub").textContent =
+    num(plan.total_gallons, 1) + " gallons paid · " + p.range_miles + " mi range · " + p.mpg + " mpg · " +
+    plan.stations_near_route + " stations within " + p.corridor_miles + " mi of the route";
+
+  const sf = plan.starting_fuel;
+  document.getElementById("s-start-fuel").textContent = sf.price_per_gallon === null
+    ? "Starts with a full tank (" + num(sf.gallons, 0) + " gal), already paid for."
+    : "Starting fuel: " + num(sf.gallons, 1) + " gal for the first " + num(sf.miles_covered, 0) +
+      " mi, valued at stop 1's price $" + sf.price_per_gallon.toFixed(3) + " = " + money(sf.cost) + ".";
+
+  const cp = plan.cheapest_possible;
+  if (p.stop_cost > 0 && cp && cp.number_of_stops !== plan.number_of_stops) {
+    const el = document.getElementById("s-cheapest");
+    el.hidden = false;
+    el.textContent = "Lowest possible fuel bill: " + money(cp.total_fuel_cost) + " with " + cp.number_of_stops +
+      " stops. This plan counts $" + p.stop_cost + " per stop (driver time), so it uses " + plan.number_of_stops + " stops.";
+  }
+
+  const map = L.map("map");
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors · Route: OSRM',
+  }).addTo(map);
+
+  const line = plan.route_geometry.coordinates.map((c) => [c[1], c[0]]);
+  L.polyline(line, { color: "#ffffff", weight: 8, opacity: 0.95 }).addTo(map);
+  const route = L.polyline(line, { color: "#1d4ed8", weight: 4.5, opacity: 0.95 }).addTo(map);
+
+  const endpoint = (pt, color, label) =>
+    L.circleMarker([pt.lat, pt.lon], { radius: 8, color: "#fff", weight: 3, fillColor: color, fillOpacity: 1 })
+      .bindTooltip(label + ": " + esc(pt.label), { direction: "top" }).addTo(map);
+  endpoint(plan.start, "#047857", "Start");
+  endpoint(plan.finish, "#b91c1c", "Finish");
+
+  const list = document.getElementById("stops");
+  if (!plan.fuel_stops.length) document.getElementById("no-stops").hidden = false;
+  plan.fuel_stops.forEach((s) => {
+    const popup =
+      '<div class="popup-title">' + s.order + ". " + esc(s.name) + "</div>" +
+      '<div class="muted">' + esc(s.address) + ", " + esc(s.city) + ", " + esc(s.state) + "</div>" +
+      '<table class="popup-table">' +
+      "<tr><td>Mile marker</td><td>" + num(s.mile_marker) + "</td></tr>" +
+      "<tr><td>Price</td><td>$" + s.price_per_gallon.toFixed(3) + "/gal</td></tr>" +
+      "<tr><td>Buy</td><td>" + num(s.gallons, 2) + " gal</td></tr>" +
+      "<tr><td>Cost</td><td>" + money(s.cost) + "</td></tr>" +
+      "<tr><td>Tank</td><td>" + num(s.tank_on_arrival_gallons) + " → " + num(s.tank_after_fill_gallons) + " gal</td></tr>" +
+      "<tr><td>Off route</td><td>~" + num(s.distance_from_route_miles) + " mi</td></tr></table>";
+    const marker = L.marker([s.lat, s.lon], {
+      icon: L.divIcon({ className: "stop-icon", html: "<span>" + s.order + "</span>", iconSize: [26, 26], iconAnchor: [13, 13] }),
+      title: s.name, zIndexOffset: 1000,
+    }).bindPopup(popup).addTo(map);
+
+    const li = document.createElement("li");
+    li.innerHTML =
+      '<div class="badge">' + s.order + "</div>" +
+      '<div><div class="stop-name">' + esc(s.name) + "</div>" +
+      '<div class="stop-meta muted">' + esc(s.city) + ", " + esc(s.state) + " · mile " + num(s.mile_marker, 0) +
+      " · $" + s.price_per_gallon.toFixed(3) + "/gal</div></div>" +
+      '<div class="stop-cost num"><strong>' + money(s.cost) + "</strong><br><span class=\"muted\">" + num(s.gallons, 1) + " gal</span></div>";
+    li.addEventListener("click", () => { map.setView([s.lat, s.lon], Math.max(map.getZoom(), 9)); marker.openPopup(); });
+    list.appendChild(li);
+  });
+
+  map.fitBounds(route.getBounds(), { padding: [36, 36] });
+})();
+</script>
+{% endblock %}

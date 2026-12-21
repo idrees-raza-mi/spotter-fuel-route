@@ -1,0 +1,21 @@
+{
+  "clean": {
+    "rows_in_file": 8151,
+    "rows_outside_usa": 620,
+    "us_rows": 7531,
+    "unique_us_stations": 6626,
+    "duplicate_ids": 568
+  },
+  "geocode": {
+    "towns": 3813,
+    "by_place": 3588,
+    "by_county_subdivision": 94,
+    "by_nominatim": 130,
+    "unresolved_towns": [
+      "Saint Johns, FL"
+    ],
+    "stations_with_coordinates": 6624,
+    "stations_dropped": 2,
+    "nominatim_requests": 0
+  }
+}
