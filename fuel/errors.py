@@ -30,11 +30,22 @@ class ApiError(Exception):
         return {"error": body}
 
 
+def describe_field_errors(fields) -> str:
+    """One readable sentence from DRF field errors, e.g. "finish: This field is required."."""
+    if not isinstance(fields, dict) or not fields:
+        return "Some parameters are missing or invalid."
+    parts = []
+    for name, problems in fields.items():
+        first = problems[0] if isinstance(problems, list) and problems else problems
+        parts.append(f"{name}: {first}")
+    return "Please check the input. " + " ".join(parts)
+
+
 def api_exception_handler(exc, context):
     if isinstance(exc, ApiError):
         return Response(exc.as_dict(), status=exc.status)
     if isinstance(exc, drf_exceptions.ValidationError):
-        error = ApiError(400, "invalid_input", "Some parameters are missing or invalid.", {"fields": exc.detail})
+        error = ApiError(400, "invalid_input", describe_field_errors(exc.detail), {"fields": exc.detail})
         return Response(error.as_dict(), status=400)
     if isinstance(exc, drf_exceptions.APIException):
         error = ApiError(exc.status_code, exc.default_code, str(exc.detail))

@@ -15,9 +15,11 @@ class FuelConfig(AppConfig):
         # so the first request is as fast as the next ones.
         if not settings.FUEL_ROUTE.get("PRELOAD_DATA"):
             return
+        from .errors import ApiError
         from .stations import preload
 
         try:
             preload()
-        except FileNotFoundError as exc:  # e.g. while running the build_* commands for the first time
-            logger.warning("Data file missing, skipping preload: %s", exc)
+        except (ApiError, FileNotFoundError) as exc:  # e.g. while running the build_* commands the first time
+            # The server still starts; requests get a clear 503 "data_unavailable" until the file is fixed.
+            logger.warning("Data not loaded at start-up: %s", exc)

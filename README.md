@@ -8,7 +8,7 @@ Give a start and a finish in the USA. The API returns the driving route, the
 - Our own work for a coast-to-coast trip takes **~70 ms** (measured, see below).
 - The fuel plan is checked against a **brute-force solver** on thousands of random trips.
 
-![Map: New York to Los Angeles](docs/map-ny-la.png)
+![Planner page: New York to Los Angeles, 6 fuel stops, $862.15](docs/map-ny-la.png)
 
 ## Run it (3 commands)
 
@@ -18,14 +18,15 @@ pip install -r requirements.txt
 python manage.py runserver
 ```
 
-Open <http://127.0.0.1:8000/> (small form) or call the API:
+Open <http://127.0.0.1:8000/> (the planner page, see below) or call the API:
 
 ```bash
 curl "http://127.0.0.1:8000/api/route/?start=New%20York,%20NY&finish=Los%20Angeles,%20CA"
 ```
 
-Tests: `pip install -r requirements-dev.txt && pytest` (113 tests, no network needed).
-Postman: import `postman/spotter-fuel-route.postman_collection.json` (each answer is drawn on a map in the **Visualize** tab).
+Tests: `pip install -r requirements-dev.txt && pytest` (132 tests, no network needed).
+Postman: import `postman/spotter-fuel-route.postman_collection.json`: 8 trips and 7 errors. Each request
+checks its own status code (and error code), and each answer is drawn on a map in the **Visualize** tab.
 
 ## API
 
@@ -41,16 +42,62 @@ Postman: import `postman/spotter-fuel-route.postman_collection.json` (each answe
 | `stop_cost` | 10 | dollars added per stop when choosing stops (driver time). `0` = cheapest fuel only |
 | `geometry` | simplified | `none` leaves the route line out of the answer |
 
-Other pages: `GET /map/?start=...&finish=...` (HTML map, uses the cached route), `GET /api/health/`.
+**Why a stop cost?** The cheapest fuel bill for New York to Los Angeles needs 16 stops, some just to buy
+1 gallon and save a few cents. Every stop also costs the driver time. So by default each stop
+"costs" $10 when the stops are chosen: the plan then has 6 stops and the fuel costs $9.92 more ($862.15
+instead of $852.23). `total_fuel_cost` is always fuel money only; the $10 is never added to it. Send
+`stop_cost=0` for the pure cheapest plan. Every answer also shows that plan in `cheapest_possible`.
+
+Other pages: `GET /api/health/`, and `GET /map/?start=...&finish=...` (the planner page with a trip filled in).
 
 Errors are always JSON, never a stack trace:
 `{"error": {"code": "range_gap", "message": "No fuel station for 612.3 miles, from ...", "details": {...}}}`
 
-| Status | When |
+| Status | When (error `code`) |
 |---|---|
-| 400 | missing or bad input, point outside the USA, start = finish, place not found |
-| 422 | no drivable route, a gap between stations longer than the range, no station near the route |
-| 502 / 504 | the routing service is down, busy, or too slow (timeout) |
+| 400 | missing, blank or too-long input (`invalid_input`), broken JSON body (`parse_error`), place not found (`location_not_found`), point outside the USA (`outside_usa`), start = finish (`same_location`) |
+| 405 | any method other than GET or POST (`method_not_allowed`) |
+| 422 | no drivable route, a gap between stations longer than the range (`range_gap`), no station near the route (`no_stations_on_route`) |
+| 502 / 504 | the routing or place-lookup service is down, busy, or too slow (timeout) |
+| 503 | a data file (stations, towns, USA outline) is missing or broken (`data_unavailable`); the message says which `build_*` command rebuilds it |
+
+Checked with curl on a local server (22 Dec 2026, route already cached):
+
+| Request | Status | Error code |
+|---|---|---|
+| `GET ?start=New York, NY&finish=Los Angeles, CA` | 200 | (6 stops, $862.15) |
+| `POST {"start": "Chicago, IL", "finish": "Denver, CO"}` | 200 | (2 stops, $287.46) |
+| `GET ?start=Chicago, IL` (no finish) | 400 | `invalid_input` |
+| `GET ?start=Toronto, ON&finish=Chicago, IL` | 400 | `outside_usa` |
+| `GET ?start=Chicago, IL&finish=Chicago, IL` | 400 | `same_location` |
+| `PUT` with a JSON body | 405 | `method_not_allowed` |
+| `POST` with a cut-off JSON body | 400 | `parse_error` |
+| `GET` New York to Los Angeles with `range_miles=100` | 422 | `range_gap` |
+
+The same request three times gives the same answer (Dallas to Houston: $65.66, 1 stop, 0 outside calls).
+
+## The planner page
+
+One page at `/` (and `/map/`). The first screen says what it does and what to do first: type a start and
+a finish, or click an example trip.
+
+- **Form checks before sending:** both places are needed, at most 200 characters, start and finish must
+  differ, trip options in range. Messages show under the field.
+- **States:** an empty state before the first trip, a loading state (the page never freezes, a request
+  stops after 60 s), the result, and an error card with a clear title and a "Try again" or "Edit the trip"
+  button. Errors from the API (for example a place outside the USA) also show under the right field.
+- **Result:** total fuel cost, distance, drive time, number of stops, the cheapest-possible note, and the
+  stops in order (city, price, gallons, cost), with numbered pins on the map. Copy link and raw JSON.
+- **Refresh and back button work:** each trip gets its own URL (`/map/?start=...&finish=...`). On first
+  load the server plans that trip and puts the answer in the page, so a refresh costs no extra API call.
+- **Light and dark theme, and phones:** at 390 px wide the map sits between the form and the stops, and
+  nothing scrolls sideways.
+
+| Dark theme | Phone (390 px) | Error on a phone |
+|---|---|---|
+| ![Dark theme](docs/planner-dark.png) | ![Phone](docs/planner-phone.png) | ![Error](docs/planner-phone-error.png) |
+
+The empty start screen: [docs/planner-empty.png](docs/planner-empty.png).
 
 ### Example answer (real run, Dallas, TX to Houston, TX; route line shortened)
 
@@ -193,7 +240,8 @@ station search ~20-40 ms, optimiser ~15-30 ms, total ~70 ms on a cached route.
 ```
 config/            Django settings and URLs
 fuel/
-  views.py         API view, map page, input serializer
+  views.py         API view, planner page, input serializer
+  errors.py        one JSON error shape for every error
   services.py      one request from start to end (resolve -> route -> stations -> plan -> answer)
   locations.py     "City, ST" / "lat,lon" / free text -> point in the USA
   routing.py       the OSRM call, errors, cache
@@ -203,9 +251,10 @@ fuel/
   places.py        town-name matching (Census Gazetteer)
   data_build.py    offline data preparation (used by the build_* commands)
   management/commands/build_places.py, build_boundary.py, build_stations.py
-  templates/fuel/  map page, start page, error page
+  templates/fuel/  planner page: app.html, app.css, app.js (vanilla JS + Leaflet, no build step)
 data/              fuel price file (copy), stations.csv, us_places.csv, us_boundary.json, reports
-postman/           Postman collection (+ the visualizer script)
+postman/           Postman collection (+ the visualizer script; rebuild: python scripts/build_postman.py)
+docs/              screenshots
 tests/             pytest: optimiser vs brute force, geometry, inputs, API (OSRM mocked), data
 ```
 

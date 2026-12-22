@@ -91,6 +91,17 @@
       "item": [
         {
           "name": "1. Long trip: New York -> Los Angeles",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "GET",
             "description": "Cold: one OSRM call. Open the Visualize tab for the map.",
@@ -119,6 +130,17 @@
         },
         {
           "name": "2. Same trip again (cached: 0 external calls)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "GET",
             "description": "Same inputs: the route comes from the cache.",
@@ -147,6 +169,17 @@
         },
         {
           "name": "3. Cheapest possible (stop_cost=0)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "GET",
             "description": "Pure minimum fuel bill; may stop for a few gallons to save cents.",
@@ -179,6 +212,17 @@
         },
         {
           "name": "4. Chicago -> Denver",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "GET",
             "description": "About 1,000 miles.",
@@ -207,6 +251,17 @@
         },
         {
           "name": "5. Short trip: Dallas -> Houston",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "GET",
             "description": "Under 500 miles: one stop at the cheapest station on the way.",
@@ -235,6 +290,17 @@
         },
         {
           "name": "6. Short trip with a full tank: no stop needed",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "GET",
             "description": "start_full=true: the starting tank is already paid.",
@@ -267,6 +333,17 @@
         },
         {
           "name": "7. Coordinates as input",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "GET",
             "description": "lat,lon works too (no geocoding call).",
@@ -295,6 +372,17 @@
         },
         {
           "name": "8. POST with a JSON body",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "description": "Same API with POST.",
@@ -333,6 +421,18 @@
       "item": [
         {
           "name": "Error: start outside the USA (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"error code is outside_usa\", () => pm.expect(pm.response.json().error.code).to.eql(\"outside_usa\"));"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "GET",
             "description": "Toronto is in Canada.",
@@ -361,6 +461,18 @@
         },
         {
           "name": "Error: coordinates outside the USA (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"error code is outside_usa\", () => pm.expect(pm.response.json().error.code).to.eql(\"outside_usa\"));"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "GET",
             "description": "Mexico City.",
@@ -389,9 +501,21 @@
         },
         {
           "name": "Error: missing finish (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"error code is invalid_input\", () => pm.expect(pm.response.json().error.code).to.eql(\"invalid_input\"));"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "GET",
-            "description": "Validation error with field details.",
+            "description": "Validation error, with field details.",
             "url": {
               "raw": "{{baseUrl}}/api/route/?start=Chicago, IL",
               "host": [
@@ -413,6 +537,18 @@
         },
         {
           "name": "Error: range too short for a gap (422)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 422\", () => pm.response.to.have.status(422));",
+                  "pm.test(\"error code is range_gap\", () => pm.expect(pm.response.json().error.code).to.eql(\"range_gap\"));"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "GET",
             "description": "With a 100-mile range some gaps between stations are too long.",
@@ -445,6 +581,18 @@
         },
         {
           "name": "Error: same start and finish (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"error code is same_location\", () => pm.expect(pm.response.json().error.code).to.eql(\"same_location\"));"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "GET",
             "description": "",
@@ -467,6 +615,96 @@
                   "key": "finish",
                   "value": "Chicago, IL"
                 }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Error: wrong method PUT (405)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 405\", () => pm.response.to.have.status(405));",
+                  "pm.test(\"error code is method_not_allowed\", () => pm.expect(pm.response.json().error.code).to.eql(\"method_not_allowed\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "description": "Only GET and POST are allowed.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"start\": \"Chicago, IL\",\n  \"finish\": \"Denver, CO\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/route/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "route",
+                ""
+              ]
+            }
+          }
+        },
+        {
+          "name": "Error: broken JSON body (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"error code is parse_error\", () => pm.expect(pm.response.json().error.code).to.eql(\"parse_error\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "description": "The body is cut off, so it is not valid JSON.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"start\": \"Chicago",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/route/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "route",
+                ""
               ]
             }
           }

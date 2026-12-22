@@ -6,11 +6,21 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def get(name, description, **params):
+def checks(status, code=None):
+    """Request-level test: the expected HTTP status (and error code for errors)."""
+    lines = [f'pm.test("status is {status}", () => pm.response.to.have.status({status}));']
+    if code:
+        expect = f'pm.expect(pm.response.json().error.code).to.eql("{code}")'
+        lines.append(f'pm.test("error code is {code}", () => {expect});')
+    return [{"listen": "test", "script": {"type": "text/javascript", "exec": lines}}]
+
+
+def get(name, description, status=200, code=None, **params):
     query = [{"key": k, "value": str(v)} for k, v in params.items()]
     raw = "{{baseUrl}}/api/route/?" + "&".join(f"{q['key']}={q['value']}" for q in query)
     return {
         "name": name,
+        "event": checks(status, code),
         "request": {
             "method": "GET",
             "description": description,
@@ -19,14 +29,16 @@ def get(name, description, **params):
     }
 
 
-def post(name, description, body):
+def post(name, description, body, method="POST", status=200, code=None):
+    raw_body = body if isinstance(body, str) else json.dumps(body, indent=2)
     return {
         "name": name,
+        "event": checks(status, code),
         "request": {
-            "method": "POST",
+            "method": method,
             "description": description,
             "header": [{"key": "Content-Type", "value": "application/json"}],
-            "body": {"mode": "raw", "raw": json.dumps(body, indent=2), "options": {"raw": {"language": "json"}}},
+            "body": {"mode": "raw", "raw": raw_body, "options": {"raw": {"language": "json"}}},
             "url": {"raw": "{{baseUrl}}/api/route/", "host": ["{{baseUrl}}"], "path": ["api", "route", ""]},
         },
     }
@@ -80,17 +92,54 @@ trips = [
     ),
 ]
 errors = [
-    get("Error: start outside the USA (400)", "Toronto is in Canada.", start="Toronto, ON", finish="Chicago, IL"),
-    get("Error: coordinates outside the USA (400)", "Mexico City.", start="19.4326,-99.1332", finish="Dallas, TX"),
-    get("Error: missing finish (400)", "Validation error with field details.", start="Chicago, IL"),
+    get(
+        "Error: start outside the USA (400)",
+        "Toronto is in Canada.",
+        400,
+        "outside_usa",
+        start="Toronto, ON",
+        finish="Chicago, IL",
+    ),
+    get(
+        "Error: coordinates outside the USA (400)",
+        "Mexico City.",
+        400,
+        "outside_usa",
+        start="19.4326,-99.1332",
+        finish="Dallas, TX",
+    ),
+    get(
+        "Error: missing finish (400)",
+        "Validation error, with field details.",
+        400,
+        "invalid_input",
+        start="Chicago, IL",
+    ),
     get(
         "Error: range too short for a gap (422)",
         "With a 100-mile range some gaps between stations are too long.",
+        422,
+        "range_gap",
         start=NY,
         finish=LA,
         range_miles=100,
     ),
-    get("Error: same start and finish (400)", "", start="Chicago, IL", finish="Chicago, IL"),
+    get("Error: same start and finish (400)", "", 400, "same_location", start="Chicago, IL", finish="Chicago, IL"),
+    post(
+        "Error: wrong method PUT (405)",
+        "Only GET and POST are allowed.",
+        {"start": "Chicago, IL", "finish": "Denver, CO"},
+        method="PUT",
+        status=405,
+        code="method_not_allowed",
+    ),
+    post(
+        "Error: broken JSON body (400)",
+        "The body is cut off, so it is not valid JSON.",
+        '{"start": "Chicago',
+        status=400,
+        code="parse_error",
+    ),
 ]
 collection = {
     "info": {

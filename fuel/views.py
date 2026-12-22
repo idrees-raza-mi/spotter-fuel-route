@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from urllib.parse import urlencode
 
 from django.conf import settings
@@ -13,11 +14,12 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .errors import ApiError
+from .errors import ApiError, describe_field_errors
 from .services import TripRequest, plan_trip
 from .stations import get_places, get_stations
 
 CFG = settings.FUEL_ROUTE
+logger = logging.getLogger("fuel")
 
 
 class RouteQuerySerializer(serializers.Serializer):
@@ -106,24 +108,53 @@ def map_path(trip: TripRequest) -> str:
     return reverse("fuel:map") + "?" + urlencode(params)
 
 
-def map_view(request: HttpRequest) -> HttpResponse:
-    """HTML map of the plan. Uses the cached route, so it makes no extra routing call."""
-    serializer = RouteQuerySerializer(data=request.GET)
-    if not serializer.is_valid():
-        return _error_page(request, 400, "Please give a start and a finish.", serializer.errors)
-    trip = serializer.to_trip()
-    try:
-        plan = plan_trip(trip)
-    except ApiError as exc:
-        return _error_page(request, exc.status, exc.message, exc.details)
-    api_url = reverse("fuel:route") + "?" + map_path(trip).split("?", 1)[1] + "&geometry=none"
-    return render(request, "fuel/map.html", {"plan": plan, "api_url": api_url})
+_FORM_FIELDS = ("start", "finish", "stop_cost", "corridor_miles", "start_full")
 
 
-def index_view(request: HttpRequest) -> HttpResponse:
-    return render(request, "fuel/index.html")
+def planner_view(request: HttpRequest) -> HttpResponse:
+    """The planner page (/ and /map/).
 
+    Without a start or finish it shows the empty form. With them, the plan is computed on the
+    server (the route comes from the cache after the first time) and drawn straight away, so a
+    shared link or a page refresh shows the same plan without waiting. Errors are shown on the
+    page with the right HTTP status; nothing here ever shows a stack trace.
+    """
+    query = request.GET
+    inputs = {
+        "start": query.get("start", "").strip()[:200],
+        "finish": query.get("finish", "").strip()[:200],
+        "stop_cost": query.get("stop_cost", f"{CFG['DEFAULT_STOP_COST']:g}"),
+        "corridor_miles": query.get("corridor_miles", f"{CFG['DEFAULT_CORRIDOR_MILES']:g}"),
+        "start_full": query.get("start_full", "").lower() in {"1", "true", "on", "yes"},
+    }
+    state: dict = {"state": "empty", "inputs": inputs, "plan": None, "error": None}
+    status = 200
 
-def _error_page(request: HttpRequest, status: int, message: str, details) -> HttpResponse:
-    context = {"status": status, "message": message, "details": details}
-    return render(request, "fuel/error.html", context, status=status)
+    if any(key in query for key in _FORM_FIELDS[:2]):
+        serializer = RouteQuerySerializer(data=query)
+        try:
+            if not serializer.is_valid():
+                errors = serializer.errors
+                raise ApiError(400, "invalid_input", describe_field_errors(errors), {"fields": errors})
+            trip = serializer.to_trip()
+            state.update(state="result", plan=plan_trip(trip))
+            state["plan"]["map_url"] = request.build_absolute_uri(map_path(trip))
+        except ApiError as exc:
+            state.update(state="error", error=exc.as_dict()["error"])
+            status = exc.status
+        except Exception:  # never show a stack trace on the page
+            logger.exception("Unexpected error on the planner page")
+            state.update(state="error", error={"code": "internal_error", "message": "Unexpected server error."})
+            status = 500
+
+    context = {
+        "initial": state,
+        "inputs": inputs,
+        "defaults": {
+            "stop_cost": CFG["DEFAULT_STOP_COST"],
+            "corridor_miles": CFG["DEFAULT_CORRIDOR_MILES"],
+            "range_miles": CFG["DEFAULT_RANGE_MILES"],
+            "mpg": CFG["DEFAULT_MPG"],
+        },
+    }
+    return render(request, "fuel/app.html", context, status=status)
